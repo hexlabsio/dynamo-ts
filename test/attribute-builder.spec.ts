@@ -4,7 +4,7 @@ import { AttributeBuilder } from '../src/attribute-builder';
 import { Wrapper } from '../src/comparison';
 import { DynamoUpdater } from '../src/dynamo-updater';
 import { KeyOperation } from '../src/operation';
-import { TableClient } from '../src';
+import { DynamoQuerier, TableClient } from '../src';
 import { indexTableDefinition } from './tables';
 
 const dynamo = new DynamoDB({
@@ -90,5 +90,51 @@ describe('Expression attribute values', () => {
       { filter: (compare) => compare().indexHash.eq('index') },
     );
     expect(result.member).toEqual([item]);
+  });
+
+  it('should include provided names and values in the input', () => {
+    const builder = AttributeBuilder.create();
+    const name = builder.addValue('generated');
+    expect(
+      builder.asInput({
+        expressionAttributeNames: { '#text': 'text' },
+        expressionAttributeValues: { ':text': { S: 'provided' } },
+      }),
+    ).toEqual({
+      ExpressionAttributeNames: { '#text': 'text' },
+      ExpressionAttributeValues: {
+        ':text': { S: 'provided' },
+        [name]: 'generated',
+      },
+    });
+  });
+
+  it('should reject a provided value that uses a generated name', () => {
+    const builder = AttributeBuilder.create();
+    const name = builder.addValue('generated');
+    expect(() =>
+      builder.asInput({
+        expressionAttributeValues: { [name]: { S: 'provided' } },
+      }),
+    ).toThrow(`Expression attribute value ${name} is already in use`);
+  });
+
+  it('should query with provided values', async () => {
+    const hash = 'attribute-builder-provided-test';
+    const item = { hash, sort: 'a', indexHash: 'index' };
+    await table.put(item);
+    await table.put({ ...item, sort: 'b', indexHash: 'other' });
+    const executor = new DynamoQuerier(indexTableDefinition, {
+      tableName: 'indexTableDefinition',
+      client: DynamoDBDocument.from(dynamo),
+    }).queryExecutor(
+      { hash },
+      {
+        expressionAttributeNames: { '#index': 'indexHash' },
+        expressionAttributeValues: { ':index': 'index' },
+      },
+    );
+    executor.input.FilterExpression = '#index = :index';
+    expect((await executor.execute()).member).toEqual([item]);
   });
 });
