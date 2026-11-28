@@ -70,6 +70,12 @@ export class AttributeBuilder {
       provided?.expressionAttributeValues ?? {},
     );
     const valueKeys = Object.keys(this.values);
+    const taken = valueKeys.find((key) => providedValues.includes(`:${key}`));
+    if (taken) {
+      throw new Error(
+        `Expression attribute value :${taken} is already in use, use a different name`,
+      );
+    }
     const names =
       keys.length > 0 || providedNames.length > 0
         ? {
@@ -86,7 +92,7 @@ export class AttributeBuilder {
       valueKeys.length > 0 || providedValues.length > 0
         ? {
             ExpressionAttributeValues: {
-              ...(provided?.expressionAttributeNames ?? {}),
+              ...(provided?.expressionAttributeValues ?? {}),
               ...valueKeys.reduce(
                 (prev, key) => ({ ...prev, [`:${key}`]: this.values[key] }),
                 {},
